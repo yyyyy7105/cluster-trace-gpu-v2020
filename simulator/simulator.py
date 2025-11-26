@@ -9,6 +9,7 @@ from utils import print_fn, _add_job, _repr_job_done, _add_describe, GPU_TYPE_IN
 from cluster import Cluster
 from node import Node
 from scheduler import Scheduler
+from fairness_metrics import FairnessMetrics
 
 """ Jobs
 OrderedDict
@@ -26,7 +27,8 @@ class Simulator:
                  hetero=False, describe_file=None, export_job_stats=False,
                  export_cluster_util=False, log_file=None, arrival_rate=None,
                  arrival_interval=60, arrival_shuffle=False,
-                 num_jobs_limit=None, gpu_type_matching=0, verbose=0):
+                 num_jobs_limit=None, gpu_type_matching=0, verbose=0,
+                 enable_fairness_tracking=False, starvation_threshold=3600):
         self.cluster = None
         self.scheduler = None
         self.cur_time = None
@@ -58,6 +60,8 @@ class Simulator:
         self.export_cluster_util = export_cluster_util
         self.log_file = log_file  # just pass the path
         self.verbose = verbose
+        self.enable_fairness_tracking = enable_fairness_tracking
+        self.fairness_tracker = FairnessMetrics(starvation_threshold=starvation_threshold, verbose=verbose) if enable_fairness_tracking else None
         random.seed(random_seed)
 
     @staticmethod
@@ -185,6 +189,31 @@ class Simulator:
             for job in job_done_list:
                 print_fn("%s || %s" % (_repr_job_done(job), job))
         print_fn("")
+
+        # Collect fairness metrics if enabled
+        if self.enable_fairness_tracking and self.fairness_tracker is not None:
+            for job in job_done_list:
+                self.fairness_tracker.add_completed_job(job)
+            
+            fairness_summary = self.fairness_tracker.get_fairness_summary()
+            print_fn("\n=== FAIRNESS METRICS ===")
+            print_fn("Avg Slowdown: %.2f, Std: %.2f, Variance: %.2f" % (
+                fairness_summary['avg_slowdown'],
+                fairness_summary['slowdown_std'],
+                fairness_summary['slowdown_variance']))
+            print_fn("Jain's Fairness Index: %.4f" % fairness_summary['jain_fairness_index'])
+            print_fn("Max/Min Ratio: %.2f" % fairness_summary['max_min_ratio'])
+            print_fn("Starved Jobs: %d (%.2f%%)" % (
+                fairness_summary['num_starved_jobs'],
+                fairness_summary['starvation_rate'] * 100))
+            print_fn("========================\n")
+            
+            # Save fairness metrics
+            if self.log_file is not None:
+                fairness_name = "%s.a%s-p%s-i%s-fairness.npy" % (
+                    self.log_file.name, self.alloc_policy, self.preempt_policy, id)
+                fairness_file = self.log_file.parent / fairness_name
+                np.save(fairness_file, fairness_summary)
 
         if self.export_cluster_util is True:
             cluster_util = np.asarray([
