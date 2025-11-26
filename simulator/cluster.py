@@ -8,7 +8,7 @@ class Cluster:
     def __init__(self, node_list=None, num_nodes=None, num_gpus=20,
                  num_cpus=20, pattern=1, period=124, job_list=None,
                  random_seed=0, num_spare_node=None,
-                 export_cluster_util=False):
+                 export_cluster_util=False, runtime_trainer=None):
         if node_list is not None:
             node_list = node_list
         elif num_nodes is not None:
@@ -60,6 +60,7 @@ class Cluster:
         self.cluster_cpu = []
         self.cluster_gpu = []
         self.idle_cluster_counter = 0
+        self.runtime_trainer = runtime_trainer
 
     def retrieve_job_from_full_list(self):
         while len(self.job_full_list) > 0:
@@ -105,6 +106,8 @@ class Cluster:
                     job['jct'] = self.cur_time - over_tic_time - job['submit_time']  # deduct submit_time
 
                     self.job_history.add_done_job(job)
+                    if self.runtime_trainer is not None and hasattr(self.runtime_trainer, "observe"):
+                        self.runtime_trainer.observe(job)
 
                     print_fn("%sDONE: %s || %s" % (self.log_prefix, _repr_job_done(job), job))
                 
@@ -268,4 +271,3 @@ class Cluster:
         if self.export_cluster_util is True:  # add util export
             self.record_cluster_util()
         return "[%6s],[GPU,CPU]:[%7s,%8s]/[%7s,%8s]." % (self.cur_time, self.job_gpus, self.job_cpus, self.cur_gpus, self.cur_cpus)
-

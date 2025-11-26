@@ -8,6 +8,7 @@ ALLOC_POLICY_DICT = {
     1: 'SJU',  # SJF with estimator using USER feature
     2: 'SJG',  # SJF with estimator using GROUP, USER feature
     4: 'SJGG',  # SJF with estimator using GROUP, USER, GPU feature
+    9: 'SJML',  # SJF using ML runtime predictor
     8: 'FIFO',  # FIFO, the default
 }
 

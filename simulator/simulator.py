@@ -28,7 +28,8 @@ class Simulator:
                  export_cluster_util=False, log_file=None, arrival_rate=None,
                  arrival_interval=60, arrival_shuffle=False,
                  num_jobs_limit=None, gpu_type_matching=0, verbose=0,
-                 enable_fairness_tracking=False, starvation_threshold=3600):
+                 enable_fairness_tracking=False, starvation_threshold=3600,
+                 runtime_predictor=None):
         self.cluster = None
         self.scheduler = None
         self.cur_time = None
@@ -62,6 +63,7 @@ class Simulator:
         self.verbose = verbose
         self.enable_fairness_tracking = enable_fairness_tracking
         self.fairness_tracker = FairnessMetrics(starvation_threshold=starvation_threshold, verbose=verbose) if enable_fairness_tracking else None
+        self.runtime_predictor = runtime_predictor
         random.seed(random_seed)
 
     @staticmethod
@@ -141,13 +143,16 @@ class Simulator:
             node_list = [Node(id=1, num_gpus=self.num_gpus, num_cpus=self.num_cpus)]
         else:
             node_list = self.init_node_list()
+        runtime_trainer = self.runtime_predictor if hasattr(self.runtime_predictor, "observe") else None
         self.cluster = Cluster(node_list=node_list, job_list=self.job_list, random_seed=random.randint(1000, 9999),
                                num_spare_node=self.num_spare_node, pattern=self.pattern,
-                               export_cluster_util=self.export_cluster_util)
+                               export_cluster_util=self.export_cluster_util,
+                               runtime_trainer=runtime_trainer)
 
         self.scheduler = Scheduler(cluster=self.cluster, alloc_policy=self.alloc_policy,
                                    preempt_policy=self.preempt_policy, sort_node_policy=self.sort_node_policy,
-                                   verbose=self.verbose, gpu_type_matching=self.gpu_type_matching)
+                                   verbose=self.verbose, gpu_type_matching=self.gpu_type_matching,
+                                   runtime_predictor=self.runtime_predictor)
         self.num_jobs = len(self.job_list)
         self.exit_flag = 0
 

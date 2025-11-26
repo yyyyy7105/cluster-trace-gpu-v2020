@@ -2,6 +2,7 @@
 
 from simulator import Simulator
 from utils import print_fn, ALLOC_POLICY_DICT, PREEMPT_POLICY_DICT
+from ml_runtime_model import RuntimeLinearModel, OnlineRuntimeTrainer
 import os
 import time
 import logging
@@ -23,6 +24,8 @@ parser.add_argument("-p", "--repeat", help='Repeat', type=int, default=1)
 parser.add_argument("-k", "--pack", dest='packing_policy', action='store_true')
 parser.add_argument("-b", "--balance", dest='packing_policy', action='store_false')
 parser.set_defaults(packing_policy=False)
+parser.add_argument("--runtime_model", type=Path, default=None, help="Path to saved runtime model (.npz) for SJML")
+parser.add_argument("--online_update", action="store_true", help="Enable online retraining of runtime model during simulation")
 args = parser.parse_args()
 NUM_JOBS = args.num_jobs
 ARRIVAL_RATE = args.arrival_rate
@@ -78,13 +81,20 @@ avg_jct_dict = {}
 makespan_dict = {}
 wait_time_dict = {}
 runtime_dict = {}
+runtime_predictor = RuntimeLinearModel.load(args.runtime_model) if args.runtime_model else None
+if runtime_predictor is not None and args.online_update:
+    runtime_predictor = OnlineRuntimeTrainer(runtime_predictor, update_interval=500, max_samples=20000, l2=1e-3)
 
 print("log_file: %s" % log_file)
 print_str = "==========\n%d_Jobs_repeated_%d_times\nalloc,preempt,avg_jct,wait_time,makespan,jobs_done,runtime" % (NUM_JOBS, REPEAT)
 print(print_str)
 print_fn(print_str, level=2)
 
-for alloc_policy in [0, 1, 2, 4, 8]:  # 0SDF, 1SJU, 2SJG, 4SJGG, 8FIFO (see utils.py)
+alloc_policies = [0, 1, 2, 4, 8]
+if runtime_predictor is not None:
+    alloc_policies.append(9)  # SJML
+
+for alloc_policy in alloc_policies:  # 0SDF, 1SJU, 2SJG, 4SJGG, 9SJML, 8FIFO (see utils.py)
     for preempt_policy in [2]:  # 2LGF
         key = (alloc_policy, preempt_policy)
         print_key = "(%-4s,%4s)" % (ALLOC_POLICY_DICT.get(key[0]), PREEMPT_POLICY_DICT.get(key[1]))
@@ -113,6 +123,7 @@ for alloc_policy in [0, 1, 2, 4, 8]:  # 0SDF, 1SJU, 2SJG, 4SJGG, 8FIFO (see util
             arrival_rate=ARRIVAL_RATE,
             num_jobs_limit=NUM_JOBS,
             gpu_type_matching=GPU_TYPE_MATCHING,
+            runtime_predictor=runtime_predictor,
             verbose=VERBOSE)
         results = simulator.simulator_go(repeat=REPEAT)
 

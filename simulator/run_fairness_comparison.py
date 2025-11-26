@@ -7,6 +7,7 @@ This script evaluates efficiency-fairness trade-offs.
 
 from simulator import Simulator
 from utils import print_fn, ALLOC_POLICY_DICT, PREEMPT_POLICY_DICT
+from ml_runtime_model import RuntimeLinearModel, OnlineRuntimeTrainer
 import os
 import time
 import logging
@@ -26,6 +27,8 @@ parser.add_argument("-n", "--num_jobs", help="Num of Jobs", type=int, default=50
 parser.add_argument("-g", "--num_gpus", help="Num of GPUs", type=int, default=6500)
 parser.add_argument("-p", "--repeat", help='Repeat', type=int, default=1)
 parser.add_argument("-t", "--starvation_threshold", help='Starvation Threshold (seconds)', type=int, default=3600)
+parser.add_argument("--runtime_model", type=Path, default=None, help="Path to saved runtime model (.npz) for SJML")
+parser.add_argument("--online_update", action="store_true", help="Enable online retraining of runtime model during simulation")
 args = parser.parse_args()
 
 NUM_JOBS = args.num_jobs
@@ -33,6 +36,9 @@ ARRIVAL_RATE = args.arrival_rate
 NUM_GPUS = args.num_gpus
 REPEAT = args.repeat
 STARVATION_THRESHOLD = args.starvation_threshold
+runtime_predictor = RuntimeLinearModel.load(args.runtime_model) if args.runtime_model else None
+if runtime_predictor is not None and args.online_update:
+    runtime_predictor = OnlineRuntimeTrainer(runtime_predictor, update_interval=250, max_samples=20000, l2=1e-3)
 SORT_NODE_POLICY = 3  # Load balancing
 
 MAX_TIME = int(1e9)
@@ -80,7 +86,11 @@ print("%-10s %-6s %10s %10s %10s %10s %10s %10s %10s" % (
 print("-"*80)
 
 # Test different policies
-for alloc_policy in [0, 1, 2, 4, 8]:  # SJF, SJU, SJG, SJGG, FIFO
+alloc_policies = [0, 1, 2, 4, 8]  # SJF, SJU, SJG, SJGG, FIFO
+if runtime_predictor is not None:
+    alloc_policies.append(9)  # SJML
+
+for alloc_policy in alloc_policies:
     for preempt_policy in [2]:  # LGF
         key = (alloc_policy, preempt_policy)
         policy_name = ALLOC_POLICY_DICT.get(alloc_policy, str(alloc_policy))
@@ -111,6 +121,7 @@ for alloc_policy in [0, 1, 2, 4, 8]:  # SJF, SJU, SJG, SJGG, FIFO
             gpu_type_matching=GPU_TYPE_MATCHING,
             enable_fairness_tracking=ENABLE_FAIRNESS,
             starvation_threshold=STARVATION_THRESHOLD,
+            runtime_predictor=runtime_predictor,
             verbose=VERBOSE)
         
         results = simulator.simulator_go(repeat=REPEAT)
