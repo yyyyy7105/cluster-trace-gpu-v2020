@@ -3,7 +3,8 @@ from utils import print_fn, ALLOC_POLICY_DICT, PREEMPT_POLICY_DICT, _repr_job_co
 
 
 class Scheduler:
-    def __init__(self, alloc_policy=0, preempt_policy=0, sort_node_policy=0, cluster=None, gpu_type_matching=0, verbose=0):
+    def __init__(self, alloc_policy=0, preempt_policy=0, sort_node_policy=0,
+                 cluster=None, gpu_type_matching=0, verbose=0, runtime_predictor=None):
         self.cluster = cluster
         self.alloc_policy = alloc_policy
         self.preempt_policy = preempt_policy
@@ -11,6 +12,7 @@ class Scheduler:
         self.node_rotate_counter = 0
         self.verbose = verbose
         self.gpu_type_matching = gpu_type_matching
+        self.runtime_predictor = runtime_predictor
         # To skip unnecessary self.alloc_job_sort()
         self.last_time_snapshot = [0, 0, 0, 0]  # [idle_gpu, idle_cpu, len(job_list), len(job_to_allocate_cache)]
         self.cannot_counter = 0
@@ -61,6 +63,13 @@ class Scheduler:
             job_list.sort(key=lambda e: (e['duration'], e['job_id']))
         elif self.alloc_policy == 8:  # FIFO, remains the original order
             job_list.sort(key=lambda e: (e['submit_time'], e['job_id']))
+        elif self.alloc_policy == 9:  # SJF with ML runtime predictor
+            if self.runtime_predictor is None:
+                # Fallback to duration if predictor missing
+                job_list.sort(key=lambda e: (e['duration'], e['job_id']))
+            else:
+                preds = self.runtime_predictor.batch_predict(job_list)
+                job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
         elif self.alloc_policy in [1, 2, 4]:  # SJF with duration estimation
             est_feature = {1: 'user_dur', 2: 'group_dur', 4: 'group_gpu_dur'}[self.alloc_policy]
             job_list.sort(key=lambda e: (e[est_feature], e['job_id']))
