@@ -8,6 +8,8 @@ import time
 import logging
 import argparse
 from pathlib import Path
+from ml.model import XGBoostWrapper, LinearRegressorWrapper
+
 
 DATE = "%02d%02d" % (time.localtime().tm_mon, time.localtime().tm_mday)
 
@@ -15,6 +17,7 @@ DATE = "%02d%02d" % (time.localtime().tm_mon, time.localtime().tm_mday)
 CSV_FILE_PATH = Path(__file__).parent / 'traces/pai/'
 DESCRIBE_FILE = None
 CSV_FILE = 'pai_job_duration_estimate_100K.csv'
+# CSV_FILE = 'test.csv'
 
 parser = argparse.ArgumentParser(description='Simulator.')
 parser.add_argument("-r", "--arrival_rate", help="Arrival Rate", type=int, default=1000)
@@ -84,15 +87,22 @@ runtime_dict = {}
 runtime_predictor = RuntimeLinearModel.load(args.runtime_model) if args.runtime_model else None
 if runtime_predictor is not None and args.online_update:
     runtime_predictor = OnlineRuntimeTrainer(runtime_predictor, update_interval=500, max_samples=20000, l2=1e-3)
+mlp_predictor = LinearRegressorWrapper().load()
+xgb_predictor = XGBoostWrapper().load()
 
 print("log_file: %s" % log_file)
 print_str = "==========\n%d_Jobs_repeated_%d_times\nalloc,preempt,avg_jct,wait_time,makespan,jobs_done,runtime" % (NUM_JOBS, REPEAT)
 print(print_str)
 print_fn(print_str, level=2)
 
+# alloc_policies = []
 alloc_policies = [0, 1, 2, 4, 8]
 if runtime_predictor is not None:
     alloc_policies.append(9)  # SJML
+if xgb_predictor is not None:
+    alloc_policies.append(10)  # SJXGB
+if mlp_predictor is not None:
+    alloc_policies.append(11)  # SJMLP
 
 for alloc_policy in alloc_policies:  # 0SDF, 1SJU, 2SJG, 4SJGG, 9SJML, 8FIFO (see utils.py)
     for preempt_policy in [2]:  # 2LGF
@@ -124,6 +134,8 @@ for alloc_policy in alloc_policies:  # 0SDF, 1SJU, 2SJG, 4SJGG, 9SJML, 8FIFO (se
             num_jobs_limit=NUM_JOBS,
             gpu_type_matching=GPU_TYPE_MATCHING,
             runtime_predictor=runtime_predictor,
+            xgb_predictor=xgb_predictor,
+            mlp_predictor=mlp_predictor,
             verbose=VERBOSE)
         results = simulator.simulator_go(repeat=REPEAT)
 

@@ -29,7 +29,7 @@ class Simulator:
                  arrival_interval=60, arrival_shuffle=False,
                  num_jobs_limit=None, gpu_type_matching=0, verbose=0,
                  enable_fairness_tracking=False, starvation_threshold=3600,
-                 runtime_predictor=None):
+                 runtime_predictor=None, xgb_predictor=None, mlp_predictor=None):
         self.cluster = None
         self.scheduler = None
         self.cur_time = None
@@ -64,6 +64,8 @@ class Simulator:
         self.enable_fairness_tracking = enable_fairness_tracking
         self.fairness_tracker = FairnessMetrics(starvation_threshold=starvation_threshold, verbose=verbose) if enable_fairness_tracking else None
         self.runtime_predictor = runtime_predictor
+        self.xgb_predictor = xgb_predictor
+        self.mlp_predictor = mlp_predictor
         random.seed(random_seed)
 
     @staticmethod
@@ -127,11 +129,21 @@ class Simulator:
 
     def init_go(self, num_jobs=None):
         self.cur_time = 0
-        self.job_list = copy.deepcopy(self.job_origin_list)  # copy each obj in the list
+        
+        # self.job_list = copy.deepcopy(self.job_origin_list)  # copy each obj in the list
+        # num_jobs = num_jobs if num_jobs is not None else self.num_jobs_limit
+        # if (num_jobs is not None) and num_jobs <= len(self.job_list):
+        #     random.shuffle(self.job_list)
+        #     self.job_list = self.job_list[:num_jobs]
+        # Changed to use a fast logic
         num_jobs = num_jobs if num_jobs is not None else self.num_jobs_limit
-        if (num_jobs is not None) and num_jobs <= len(self.job_list):
-            random.shuffle(self.job_list)
-            self.job_list = self.job_list[:num_jobs]
+        total_jobs = len(self.job_origin_list)
+        if (num_jobs is not None) and num_jobs <= total_jobs:
+            indices = random.sample(range(total_jobs), num_jobs)
+            self.job_list = copy.deepcopy([self.job_origin_list[i] for i in indices])
+        else:
+            self.job_list = copy.deepcopy(self.job_origin_list)
+            
         self.set_job_list_arrival_time(self.job_list, self.arrival_rate, self.arrival_interval, self.arrival_shuffle)
         print_fn("----------------------------- RANDOM: %d" % random.randint(1000, 9999))
         print_fn("%d Job loaded" % len(self.job_list))
@@ -152,7 +164,9 @@ class Simulator:
         self.scheduler = Scheduler(cluster=self.cluster, alloc_policy=self.alloc_policy,
                                    preempt_policy=self.preempt_policy, sort_node_policy=self.sort_node_policy,
                                    verbose=self.verbose, gpu_type_matching=self.gpu_type_matching,
-                                   runtime_predictor=self.runtime_predictor)
+                                   runtime_predictor=self.runtime_predictor,
+                                   xgb_predictor=self.xgb_predictor,
+                                   mlp_predictor=self.mlp_predictor)
         self.num_jobs = len(self.job_list)
         self.exit_flag = 0
 

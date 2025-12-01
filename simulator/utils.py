@@ -9,6 +9,8 @@ ALLOC_POLICY_DICT = {
     2: 'SJG',  # SJF with estimator using GROUP, USER feature
     4: 'SJGG',  # SJF with estimator using GROUP, USER, GPU feature
     9: 'SJML',  # SJF using ML runtime predictor
+    10: 'SJXGB',
+    11: 'SJMLP',
     8: 'FIFO',  # FIFO, the default
 }
 
@@ -105,6 +107,10 @@ def _add_job(job_list, job_dict, describe_dict=None):
     job_dict['duration'] = int(float(job_dict['duration']))
     if job_dict['duration'] <= 0:
         job_dict['duration'] = 1  # fix duration == 0 problem.
+    # Added by YY
+    # job_dict['predicted_duration'] = int(float(job_dict['predicted_duration']))
+    # if job_dict['predicted_duration'] <= 0:
+    #     job_dict['predicted_duration'] = 1  # fix duration == 0 problem.
     job_dict['size'] = int((job_dict['num_gpu'] + job_dict['num_cpu']) * job_dict['duration']) # (gpu + cpu) x duration
     job_dict['on_time'] = 0
     job_dict['wasted'] = 0
