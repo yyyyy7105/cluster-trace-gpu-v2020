@@ -11,6 +11,7 @@ from node import Node
 from scheduler import Scheduler
 from fairness_metrics import FairnessMetrics
 
+
 """ Jobs
 OrderedDict
 keys: job_id,duration,resource=[num_gpu, num_cpu]
@@ -29,7 +30,8 @@ class Simulator:
                  arrival_interval=60, arrival_shuffle=False,
                  num_jobs_limit=None, gpu_type_matching=0, verbose=0,
                  enable_fairness_tracking=False, starvation_threshold=3600,
-                 runtime_predictor=None, xgb_predictor=None, mlp_predictor=None):
+                 runtime_predictor=None, xgb_predictor=None, mlp_predictor=None,
+                 lgbm_predictor=None, crr_lgbm_predictor=None):
         self.cluster = None
         self.scheduler = None
         self.cur_time = None
@@ -66,6 +68,8 @@ class Simulator:
         self.runtime_predictor = runtime_predictor
         self.xgb_predictor = xgb_predictor
         self.mlp_predictor = mlp_predictor
+        self.lgbm_predictor = lgbm_predictor
+        self.crr_lgbm_predictor = crr_lgbm_predictor
         random.seed(random_seed)
 
     @staticmethod
@@ -147,6 +151,39 @@ class Simulator:
         self.set_job_list_arrival_time(self.job_list, self.arrival_rate, self.arrival_interval, self.arrival_shuffle)
         print_fn("----------------------------- RANDOM: %d" % random.randint(1000, 9999))
         print_fn("%d Job loaded" % len(self.job_list))
+        
+        if self.alloc_policy == 10:  # SJF with XGB runtime predictor
+            try:
+                if self.xgb_predictor is not None:
+                    preds = self.xgb_predictor.batch_predict(self.job_list, timing=True)
+                    for dic in self.job_list:
+                        dic['xgb_duration'] = preds.get(dic['job_id'], 0.0)
+            except Exception:
+                pass
+        elif self.alloc_policy == 11:  # SJF with simple MLP runtime predictor
+            try:
+                if self.mlp_predictor is not None:
+                    preds = self.mlp_predictor.batch_predict(self.job_list, timing=True)
+                    for dic in self.job_list:
+                        dic['mlp_duration'] = preds.get(dic['job_id'], 0.0)
+            except Exception:
+                pass
+        elif self.alloc_policy == 12:  # SJF with simple MLP runtime predictor
+            try:
+                if self.lgbm_predictor is not None:
+                    preds = self.lgbm_predictor.batch_predict(self.job_list, timing=True)
+                    for dic in self.job_list:
+                        dic['lgbm_duration'] = preds.get(dic['job_id'], 0.0)
+            except Exception:
+                pass
+        elif self.alloc_policy == 13:  # SJF with simple MLP runtime predictor
+            try:
+                if self.crr_lgbm_predictor is not None:
+                    preds = self.crr_lgbm_predictor.batch_predict(self.job_list, timing=True)
+                    for dic in self.job_list:
+                        dic['crr_lgbm_duration'] = preds.get(dic['job_id'], 0.0)
+            except Exception:
+                pass
 
         # Init Cluster resources
         if self.hetero:
@@ -165,8 +202,11 @@ class Simulator:
                                    preempt_policy=self.preempt_policy, sort_node_policy=self.sort_node_policy,
                                    verbose=self.verbose, gpu_type_matching=self.gpu_type_matching,
                                    runtime_predictor=self.runtime_predictor,
-                                   xgb_predictor=self.xgb_predictor,
-                                   mlp_predictor=self.mlp_predictor)
+                                #    xgb_predictor=self.xgb_predictor,
+                                #    mlp_predictor=self.mlp_predictor,
+                                #    lgbm_predictor=self.lgbm_predictor,
+                                #    crr_lgbm_predictor=self.crr_lgbm_predictor
+                                   )
         self.num_jobs = len(self.job_list)
         self.exit_flag = 0
 

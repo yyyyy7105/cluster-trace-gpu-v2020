@@ -4,7 +4,7 @@ from utils import print_fn, ALLOC_POLICY_DICT, PREEMPT_POLICY_DICT, _repr_job_co
 class Scheduler:
     def __init__(self, alloc_policy=0, preempt_policy=0, sort_node_policy=0,
                  cluster=None, gpu_type_matching=0, verbose=0, runtime_predictor=None,
-                 xgb_predictor=None, mlp_predictor=None):
+                 xgb_predictor=None, mlp_predictor=None, lgbm_predictor=None, crr_lgbm_predictor=None):
         self.cluster = cluster
         self.alloc_policy = alloc_policy
         self.preempt_policy = preempt_policy
@@ -15,6 +15,8 @@ class Scheduler:
         self.runtime_predictor = runtime_predictor
         self.xgb_predictor = xgb_predictor
         self.mlp_predictor = mlp_predictor
+        self.lgbm_predictor = lgbm_predictor
+        self.crr_lgbm_predictor = crr_lgbm_predictor
         # To skip unnecessary self.alloc_job_sort()
         self.last_time_snapshot = [0, 0, 0, 0]  # [idle_gpu, idle_cpu, len(job_list), len(job_to_allocate_cache)]
         self.cannot_counter = 0
@@ -73,21 +75,45 @@ class Scheduler:
                 preds = self.runtime_predictor.batch_predict(job_list)
                 job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
         elif self.alloc_policy == 10:  # SJF with XGB runtime predictor
-            try:
-                job_list.sort(key=lambda e: (e['duration'], e['job_id']))
-                if self.xgb_predictor is not None:
-                    preds = self.xgb_predictor.batch_predict(job_list)
-                    job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
-            except Exception:
-                pass
+            job_list.sort(key=lambda e: (e['xgb_duration'], e['job_id']))
         elif self.alloc_policy == 11:  # SJF with simple MLP runtime predictor
-            try:
-                job_list.sort(key=lambda e: (e['duration'], e['job_id']))
-                if self.mlp_predictor is not None:
-                    preds = self.mlp_predictor.batch_predict(job_list)
-                    job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
-            except Exception:
-                pass
+            job_list.sort(key=lambda e: (e['mlp_duration'], e['job_id']))
+        elif self.alloc_policy == 12:  # SJF with simple LGBM runtime predictor
+            job_list.sort(key=lambda e: (e['lgbm_duration'], e['job_id']))
+        elif self.alloc_policy == 13:  # SJF with simple CRR_LGBM runtime predictor
+            job_list.sort(key=lambda e: (e['crr_lgbm_duration'], e['job_id']))
+        # elif self.alloc_policy == 10:  # SJF with XGB runtime predictor
+        #     try:
+        #         job_list.sort(key=lambda e: (e['duration'], e['job_id']))
+        #         if self.xgb_predictor is not None:
+        #             preds = self.xgb_predictor.batch_predict(job_list)
+        #             job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
+        #     except Exception:
+        #         pass
+        # elif self.alloc_policy == 11:  # SJF with simple MLP runtime predictor
+        #     try:
+        #         job_list.sort(key=lambda e: (e['duration'], e['job_id']))
+        #         if self.mlp_predictor is not None:
+        #             preds = self.mlp_predictor.batch_predict(job_list)
+        #             job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
+        #     except Exception:
+        #         pass
+        # elif self.alloc_policy == 12:  # SJF with simple MLP runtime predictor
+        #     try:
+        #         job_list.sort(key=lambda e: (e['duration'], e['job_id']))
+        #         if self.lgbm_predictor is not None:
+        #             preds = self.lgbm_predictor.batch_predict(job_list)
+        #             job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
+        #     except Exception:
+        #         pass
+        # elif self.alloc_policy == 13:  # SJF with simple MLP runtime predictor
+        #     try:
+        #         job_list.sort(key=lambda e: (e['duration'], e['job_id']))
+        #         if self.crr_lgbm_predictor is not None:
+        #             preds = self.crr_lgbm_predictor.batch_predict(job_list)
+        #             job_list.sort(key=lambda e: (preds.get(e['job_id'], e['duration']), e['job_id']))
+        #     except Exception:
+        #         pass
         elif self.alloc_policy in [1, 2, 4]:  # SJF with duration estimation
             est_feature = {1: 'user_dur', 2: 'group_dur', 4: 'group_gpu_dur'}[self.alloc_policy]
             job_list.sort(key=lambda e: (e[est_feature], e['job_id']))

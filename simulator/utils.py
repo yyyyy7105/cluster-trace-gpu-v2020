@@ -11,6 +11,8 @@ ALLOC_POLICY_DICT = {
     9: 'SJML',  # SJF using ML runtime predictor
     10: 'SJXGB',
     11: 'SJMLP',
+    12: 'SJLGBM',
+    13: 'SJCRR+',
     8: 'FIFO',  # FIFO, the default
 }
 
