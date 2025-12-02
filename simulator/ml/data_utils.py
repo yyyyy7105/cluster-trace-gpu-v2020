@@ -38,11 +38,13 @@ def filter_df(df):
 
 
 def data_transformation(arr):
-    return np.log1p(arr)
+    # return np.log1p(arr)
+    return arr
 
 
 def data_inverse_transformation(arr):
-    return np.expm1(arr)
+    # return np.expm1(arr)
+    return arr
     
     
 def data_preprocessing(

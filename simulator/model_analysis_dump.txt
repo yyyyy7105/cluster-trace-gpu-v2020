@@ -1,0 +1,190 @@
+
+--- cell 0 code
+import pandas as pd
+from pathlib import Path
+DATA_PATH = Path.cwd() / "traces/pai"
+from ml.config import DATA_PATH, TEST_PATH, feature_cols, target_col
+from ml.model import LinearRegressorWrapper, XGBoostWrapper, LGBMWrapper, CRRPlusLGBMWrapper, model_registry, input_dim
+from ml.data_utils import data_transformation
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib
+
+
+def train_and_save():
+    shared_args = {
+        "device": "cpu"
+    }
+
+
+    for c in model_registry.values():
+        try:
+            model = c(input_dim, **shared_args)
+        except:
+            model = c(**shared_args)
+        model.fit(plot=True)
+        model.save()
+
+--- cell 1 code
+model = CRRPlusLGBMWrapper.load()
+
+df = pd.read_csv(TEST_PATH)
+
+df_copy = df.copy()
+df_test = df[feature_cols]
+
+X_test = df_test.to_numpy(dtype=float)
+X_test = data_transformation(X_test)
+
+y_pred = model.predict(X_test)
+
+df_copy["y_true"] = df[target_col].astype(float)
+df_copy["y_pred"] = y_pred.astype(float)
+
+eps = 1e-8
+denom = np.where(np.abs(df_copy["y_true"]) < eps, np.nan, df_copy["y_true"])
+
+df_copy["pct_error"] = (df_copy["y_pred"] - df_copy["y_true"]) / denom * 100.0
+df_copy["abs_pct_error"] = df_copy["pct_error"].abs()
+
+print("Signed % error stats:")
+print(df_copy["pct_error"].describe(percentiles=[0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99]))
+print("\nAbsolute % error stats:")
+print(df_copy["abs_pct_error"].describe(percentiles=[0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99]))
+
+
+--- cell 2 code
+from sklearn.metrics import mean_squared_error, mean_absolute_error
+
+mask = ~np.isnan(denom)  # drop rows where y_true ~ 0
+y_true_valid = df_copy.loc[mask, "y_true"].to_numpy()
+y_pred_valid = df_copy.loc[mask, "y_pred"].to_numpy()
+
+mse = mean_squared_error(y_true_valid, y_pred_valid)
+rmse = np.sqrt(mse)
+mae = mean_absolute_error(y_true_valid, y_pred_valid)
+
+print("\nMetrics in original units:")
+print(f"MSE  : {mse:.4f}")
+print(f"RMSE : {rmse:.4f}")
+print(f"MAE  : {mae:.4f}")
+print(f"Median |% error|: {df_copy.loc[mask, 'abs_pct_error'].median():.2f}%")
+
+# ----- Histogram (signed % error only), saved to file -----
+clip_min, clip_max = -200, 200   # adjust if you want
+pct_err_clipped = df_copy["pct_error"].clip(clip_min, clip_max)
+
+fig, ax = plt.subplots(figsize=(8, 4))
+
+ax.hist(
+    pct_err_clipped.dropna(),
+    bins=50,
+)
+ax.set_xlabel("Percentage error (%)")
+ax.set_ylabel("Count")
+ax.set_title("Prediction error distribution (signed % error)")
+ax.grid(True, alpha=0.3)
+
+fig.tight_layout()
+
+out_path = Path("prediction_error_hist.png")
+fig.savefig(out_path, dpi=150)
+
+print(f"\nSaved histogram to: {out_path.resolve()}")
+
+--- cell 3 code
+# Benchmark all models in model_registry using MAE and absolute error percentiles
+results = []
+
+y_true_full = df_copy["y_true"].to_numpy()
+y_true_masked = df_copy.loc[mask, "y_true"].to_numpy()
+
+for name, cls in model_registry.items():
+    mdl = cls.load()
+    if mdl is None:
+        results.append({"model": name, "status": "missing checkpoint"})
+        continue
+
+    try:
+        y_hat_full = mdl.predict(X_test)
+    except Exception as e:
+        results.append({"model": name, "status": f"error: {e}"})
+        continue
+
+    y_hat_masked = y_hat_full[mask]
+    abs_err = np.abs(y_hat_masked - y_true_masked)
+
+    if abs_err.size == 0:
+        results.append({"model": name, "status": "no valid rows"})
+        continue
+
+    mae = float(abs_err.mean())
+    median_abs_err = float(np.median(abs_err))
+    p95_abs_err = float(np.percentile(abs_err, 95))
+    p99_abs_err = float(np.percentile(abs_err, 99))
+
+    results.append({
+        "model": name,
+        "status": "ok",
+        "MAE": mae,
+        "median_abs_err": median_abs_err,
+        "p95_abs_err": p95_abs_err,
+        "p99_abs_err": p99_abs_err,
+    })
+
+results_df = pd.DataFrame(results)
+cols = ["model", "status", "MAE", "median_abs_err", "p95_abs_err", "p99_abs_err"]
+results_df = results_df[[c for c in cols if c in results_df.columns]]
+
+print("Benchmark across model_registry (lower is better):")
+display(results_df.sort_values(by="MAE", na_position="last"))
+
+
+--- cell 4 code
+# Rank-based concordance (ordering-only) metrics per model
+from scipy.stats import spearmanr, kendalltau
+
+def concordance_index(y_true, y_pred):
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    n = len(y_true)
+    agree = total = 0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if y_true[i] == y_true[j]:
+                continue  # skip ties in ground truth
+            total += 1
+            agree += int((y_true[i] < y_true[j]) == (y_pred[i] < y_pred[j]))
+    return agree / total if total else np.nan
+
+rank_results = []
+for name, cls in model_registry.items():
+    mdl = cls.load()
+    if mdl is None:
+        rank_results.append({"model": name, "status": "missing checkpoint"})
+        continue
+    try:
+        y_hat_full = mdl.predict(X_test)
+    except Exception as e:
+        rank_results.append({"model": name, "status": f"error: {e}"})
+        continue
+    y_hat_masked = y_hat_full[mask]
+    if y_hat_masked.size == 0:
+        rank_results.append({"model": name, "status": "no valid rows"})
+        continue
+    rho, _ = spearmanr(y_true_masked, y_hat_masked)
+    tau, _ = kendalltau(y_true_masked, y_hat_masked)
+    c_idx = concordance_index(y_true_masked, y_hat_masked)
+    rank_results.append({
+        "model": name,
+        "status": "ok",
+        "spearman_rho": float(rho),
+        "kendall_tau": float(tau),
+        "concordance_index": float(c_idx) if c_idx == c_idx else np.nan,
+    })
+
+rank_df = pd.DataFrame(rank_results)
+cols = ["model", "status", "spearman_rho", "kendall_tau", "concordance_index"]
+rank_df = rank_df[[c for c in cols if c in rank_df.columns]]
+print("Ordering-only metrics (higher is better):")
+display(rank_df.sort_values(by="spearman_rho", ascending=False, na_position="last"))

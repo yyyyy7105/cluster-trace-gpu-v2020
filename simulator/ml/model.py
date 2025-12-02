@@ -11,7 +11,7 @@ from torch import nn
 import torch.nn.functional as F
 
 import matplotlib
-matplotlib.use("Agg")
+# matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import xgboost as xgb
@@ -731,7 +731,7 @@ class CRRPlusLGBMWrapper(ModelWrapper):
 
 
 model_registry = {
-    # "linreg": LinearRegressorWrapper,
+    "linreg": LinearRegressorWrapper,
     "xgb": XGBoostWrapper,
     "lgbm": LGBMWrapper,
     "crr_lgbm": CRRPlusLGBMWrapper,

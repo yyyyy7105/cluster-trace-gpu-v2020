@@ -3,3 +3,6 @@ __pycache__
 logs/
 venv/
 .venv/
+
+../data/*.csv
+analysis/
